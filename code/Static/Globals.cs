@@ -1,11 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace WDL2CS
 {
-    class Globals
+    static class Globals
     {
         static List<Node> s_eventPars = new List<Node>();
 
@@ -21,8 +19,6 @@ namespace WDL2CS
 
         public static Node AddGlobal(Node name, Node parameter)
         {
-            string sname = name.ToString();
-            string sparameter = parameter.ToString();
             Node g;
             //ignore Bind and Path statements
             switch (name.Data.ToLower())
@@ -53,5 +49,11 @@ namespace WDL2CS
             s_eventPars.Insert(0, parameter);
             return null;
         }
+        
+        public static void Clear()
+        {
+            s_eventPars.Clear();
+        }
+        
     }
 }

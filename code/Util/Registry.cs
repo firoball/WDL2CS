@@ -5,7 +5,7 @@ using System.Text;
 
 namespace WDL2CS
 {
-    class Registry
+    static class Registry
     {
         private static Dictionary<string, List<string>> s_registry = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -79,5 +79,11 @@ namespace WDL2CS
             }
         }
 
+        public static void Clear()
+        {
+            foreach (List<string> names in s_registry.Values)
+                names.Clear();
+        }
+        
     }
 }

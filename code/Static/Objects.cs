@@ -1,12 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
-using System.Text;
 
 namespace WDL2CS
 {
-    class Objects
+    static class Objects
     {
         private static List<Node> s_values = new List<Node>();
         private static List<Property> s_properties = new List<Property>();
@@ -59,6 +56,12 @@ namespace WDL2CS
             return null;
         }
 
+        public static void Clear()
+        {
+            s_values.Clear();
+            s_properties.Clear();
+        }
+        
         public static Node AddPropertyValue(Node value)
         {
             s_values.Insert(0, value);

@@ -1,11 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+﻿using System.Collections.Generic;
 
 namespace WDL2CS
 {
-    class Assets
+    static class Assets
     {
         private static List<Node> s_parameters = new List<Node>();
         public static Node AddAsset(Node type, Node name, Node file)
@@ -33,5 +30,10 @@ namespace WDL2CS
             return null;
         }
 
+        public static void Clear()
+        {
+            s_parameters.Clear();
+        }
+        
     }
 }

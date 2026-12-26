@@ -1,11 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace WDL2CS
 {
-    class Sections
+    static class Sections
     {
         private static List<ISection> s_sections = new List<ISection>(10000);
 
@@ -13,7 +12,7 @@ namespace WDL2CS
 
         public static Node AddSection(Node section)
         {
-            if (section != null && section is ISection)
+            if (section is ISection)
                 TryAddSection(section as ISection);
             return null;
         }
@@ -24,6 +23,11 @@ namespace WDL2CS
             return null;
         }
 
+        public static void Clear()
+        {
+            s_sections.Clear();
+        }
+        
         private static void TryAddSection(ISection section)
         {
             IEnumerable<string> sectionNamesTypes = s_sections.Select(x => x.Name + "@" + x.Type);

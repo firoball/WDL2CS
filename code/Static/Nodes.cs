@@ -1,11 +1,8 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace WDL2CS
 {
-    class Nodes
+    static class Nodes
     {
         public static Node AddFile(Node file)
         {
@@ -27,13 +24,13 @@ namespace WDL2CS
 
         public static Node AddKeyword(Node keyword)
         {
-            IdentifyType(keyword, out string identifierType);
+            IdentifyType(keyword, out _);
             return keyword;
         }
 
         public static Node AddKeywordProperty(Node keyword, Node property)
         {
-            IdentifyType(keyword, out string type);
+            IdentifyType(keyword, out _);
             //default keywords can't have properties - must be an identifier
             if (keyword.NodeType == NodeType.Default)
                 keyword.NodeType = NodeType.Identifier;
@@ -114,7 +111,7 @@ namespace WDL2CS
             identifierType = string.Empty;
 
             //NodeType is already set - no action required
-            if (node.NodeType == NodeType.Null) { }
+            if (node.NodeType == NodeType.Null) { /* do nothing */ }
             //known identifiers can override predefined keywords
             else if (Registry.Identify(out identifierType, identifier)) 
                 node.NodeType = NodeType.Identifier;

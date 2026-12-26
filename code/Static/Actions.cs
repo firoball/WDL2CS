@@ -1,11 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace WDL2CS
 {
-    class Actions
+    static class Actions
     {
         private static List<Node> s_parameters = new List<Node>();
 
@@ -130,5 +128,10 @@ namespace WDL2CS
             return null;
         }
 
+        public static void Clear()
+        {
+            s_parameters.Clear();
+        }
+        
     }
 }
