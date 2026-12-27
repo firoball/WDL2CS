@@ -10,16 +10,9 @@ namespace WDL2CS
 {
     public partial class WDLParser
     {
-        List<int> tList = new List<int>();
-        List<Regex> rList = new List<Regex>();
         public WDLParser()
         {
-#warning Place tList and rList init in MyCompiler(){} constructor for tokens and their regular expressions. Keeping order of generated constants is essential.
-//Example:
-//                tList.Add(t_IFDEF);
-//                rList.Add(new Regex("\\G((?i)IFDEF)"));
-//Correct order can be retrieved from generated FindToken() function
-            Regex.CacheSize += rList.Count;
+            InitTokens();
         }
         YYARec[] yya;
         YYARec[] yyg;

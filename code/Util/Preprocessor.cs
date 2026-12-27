@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -70,8 +69,6 @@ namespace WDL2CS
             m_regex.Add(new Regex(@"\G([\x21-\x2F\x3A-\x40\x5B-\x5D\x7B-\x7E])"));
             //identifier
             m_regex.Add(new Regex(@"\G([\w\?_]+)"));
-
-            Regex.CacheSize += m_regex.Count;
         }
 
 

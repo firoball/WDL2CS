@@ -74,7 +74,6 @@ namespace WDL2CS
             /* 21 */s_regex.Add(new Regex("\\G((?I)MSPRITE)"));
             /* 22 */s_regex.Add(new Regex("\\G((?I)DO)"));
             /* 23 */s_regex.Add(new Regex("\\G((?I)(FLAG[1-8]))"));
-            Regex.CacheSize += s_regex.Count;
         }
 
         public static bool IsEvent(ref string identifier)

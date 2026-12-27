@@ -1,0 +1,3 @@
+[submodule "ext/vccgen"]
+	path = ext/vccgen
+	url = git@github.com:firoball/vccgen.git
