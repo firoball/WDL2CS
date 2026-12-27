@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace WDL2CS
 {
-    public class WDLParser
+    public partial class WDLParser
     {
         List<int> tList = new List<int>();
         List<Regex> rList = new List<Regex>();
@@ -262,64 +262,6 @@ namespace WDL2CS
             Console.WriteLine("(E) PARSER parsing aborted.");
             watch.Stop();
             return false;
-        }
-        ////////////////////////////////////////////////////////////////
-        /// Scanner - Optimized
-        ////////////////////////////////////////////////////////////////
-
-        public bool ScannerOpt(string Input)
-        {
-            Stopwatch watch = new Stopwatch();
-            watch.Start();
-
-            if (Input.Length == 0) return true;
-            TokenList = new ArrayList();
-            int pos = 0;
-            while (1 == 1)
-            {
-                AToken lasttoken = FindTokenOpt(Input, pos);
-                if (lasttoken.token == 0) break;
-                if (lasttoken.token != t_ignore) TokenList.Add(lasttoken);
-                pos += lasttoken.val.Length;
-                if (Input.Length <= pos)
-                {
-                    Console.WriteLine("(I) PARSER scanning finished in " + watch.Elapsed);
-                    return true;
-                }
-            }
-            Console.WriteLine(Input);
-            Console.WriteLine();
-            Console.WriteLine("No matching token found near: " + Input.Substring(pos));
-            return false;
-        }
-        public AToken FindTokenOpt(string Rest, int startpos)
-        {
-            Match m;
-            int maxlength = 0;
-            int besttoken = 0;
-            AToken ret = new AToken();
-            try
-            {
-
-                for (int idx = 0; idx < tList.Count; idx++)
-                {
-                    m = rList[idx].Match(Rest, startpos);
-                    if (m.Success)
-                    {
-                        if (m.Value.Length > maxlength)
-                        {
-                            maxlength = m.Value.Length;
-                            besttoken = tList[idx];
-                            ret.token = besttoken;
-                            if (besttoken != 0)
-                                ret.val = m.Value;
-                        }
-                    }
-                }
-
-            }
-            catch { }
-            return ret;
         }
     }
 }

@@ -7,6 +7,8 @@ namespace WDL2CS
     static class Sections
     {
         private static List<ISection> s_sections = new List<ISection>(10000);
+        //positions in s_sections for each section name, in ascending order
+        private static Dictionary<string, List<int>> s_index = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
         public static List<ISection> List { get => s_sections; }
 
@@ -26,31 +28,44 @@ namespace WDL2CS
         public static void Clear()
         {
             s_sections.Clear();
+            s_index.Clear();
         }
         
         private static void TryAddSection(ISection section)
         {
-            IEnumerable<string> sectionNamesTypes = s_sections.Select(x => x.Name + "@" + x.Type);
-            IEnumerable<string> sectionNames = s_sections.Select(x => x.Name);
-            if (sectionNamesTypes.Contains(section.Name + "@" + section.Type))
+            if (!s_index.TryGetValue(section.Name, out List<int> positions))
             {
-                //find position of identical named section and replace it with new section
-                int idx = s_sections.FindIndex(x => x.Name == section.Name);
-                if (idx != -1)
-                    s_sections[idx] = section;
-                Console.WriteLine("(W) SECTIONS ignore double definition: " + section.Name + " (" + section.Type + ")");
+                positions = new List<int>(1);
+                s_index.Add(section.Name, positions);
             }
-            else if (sectionNames.Contains(section.Name))
+
+            if (ContainsType(positions, section.Type))
             {
-                string collisions = string.Join(", ", s_sections.Where(x => x.Name.Equals(section.Name)).Select(x => x.Type).Reverse());
+                //replace the first section of identical name with the new section
+                s_sections[positions[0]] = section;
+                Console.WriteLine("(W) SECTIONS ignore double definition: " + section.Name + " (" + section.Type + ")");
+                return;
+            }
+
+            if (positions.Count > 0)
+            {
+                string collisions = string.Join(", ", positions.Select(x => s_sections[x].Type).Reverse());
                 //TODO: resolve ambiguous namings
                 Console.WriteLine("(W) SECTIONS ambiguous definition: " + section.Name + " (" + section.Type + ", " + collisions + ")");
-                s_sections.Add(section);
             }
-            else
+
+            positions.Add(s_sections.Count);
+            s_sections.Add(section);
+        }
+
+        private static bool ContainsType(List<int> positions, string type)
+        {
+            foreach (int position in positions)
             {
-                s_sections.Add(section);
+                if (s_sections[position].Type == type)
+                    return true;
             }
+            return false;
         }
     }
 }

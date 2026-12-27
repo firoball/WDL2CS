@@ -35,6 +35,17 @@ namespace WDL2CS
             Identifier = 13,
         }
 
+        //rules which can match at a given first character, in order of precedence
+        private static readonly ProcId[] s_whitespaceRules = { ProcId.Whitespace };
+        private static readonly ProcId[] s_terminatorRules = { ProcId.Terminator };
+        private static readonly ProcId[] s_commentRules = { ProcId.Comment, ProcId.Code };
+        private static readonly ProcId[] s_stringRules = { ProcId.String, ProcId.Code };
+        private static readonly ProcId[] s_iRules = { ProcId.Ifdef, ProcId.Ifndef, ProcId.Ifelse, ProcId.Include, ProcId.Identifier };
+        private static readonly ProcId[] s_eRules = { ProcId.Endif, ProcId.Identifier };
+        private static readonly ProcId[] s_dRules = { ProcId.Replace, ProcId.Define, ProcId.Identifier };
+        private static readonly ProcId[] s_uRules = { ProcId.Undef, ProcId.Identifier };
+        private static readonly ProcId[] s_otherRules = { ProcId.Code, ProcId.Identifier };
+
         public Preprocess() : this(string.Empty) { }
         public Preprocess(string path)
         {
@@ -96,8 +107,10 @@ namespace WDL2CS
                 while (pos < stream.Length)
                 {
                     success = false;
-                    for (int r = 0; r < m_regex.Count; r++)
+                    ProcId[] rules = GetRules(stream[pos]);
+                    for (int c = 0; c < rules.Length; c++)
                     {
+                        int r = (int)rules[c];
                         m = m_regex[r].Match(stream, pos);
                         if (m.Success)
                         {
@@ -124,6 +137,38 @@ namespace WDL2CS
                 Console.WriteLine("(E) PREPROCESSOR parsing failed");
             }
 
+        }
+
+        private static ProcId[] GetRules(char first)
+        {
+            if (char.IsWhiteSpace(first))
+                return s_whitespaceRules;
+
+            switch (first)
+            {
+                case ';':
+                case '}':
+                    return s_terminatorRules;
+                case '#':
+                case '/':
+                    return s_commentRules;
+                case '"':
+                    return s_stringRules;
+                case 'i':
+                case 'I':
+                    return s_iRules;
+                case 'e':
+                case 'E':
+                    return s_eRules;
+                case 'd':
+                case 'D':
+                    return s_dRules;
+                case 'u':
+                case 'U':
+                    return s_uRules;
+                default:
+                    return s_otherRules;
+            }
         }
 
         private string ResolveFile(string file)

@@ -1,58 +1,43 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 
 namespace WDL2CS
 {
     static class Registry
     {
-        private static Dictionary<string, List<string>> s_registry = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        //order defines the precedence of Identify() for names registered with several types
+        private static readonly string[] s_types =
+        {
+            "Model", "Sound", "Music", "Flic", "Bmap", "Ovly", "Font", "Synonym", "String", "Skill", "Palette",
+            "Texture", "Wall", "Region", "Thing", "Actor", "Way", "Text", "Overlay", "Panel", "View", "Action"
+        };
+        private static readonly Dictionary<string, int> s_typeIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        //names per type, case-insensitive
+        private static readonly HashSet<string>[] s_names = new HashSet<string>[s_types.Length];
+        //type of highest precedence per name, case-sensitive
+        private static readonly Dictionary<string, int> s_owner = new Dictionary<string, int>(StringComparer.Ordinal);
 
         static Registry()
         {
-            s_registry.Add("Model", new List<string>());
-            s_registry.Add("Sound", new List<string>());
-            s_registry.Add("Music", new List<string>());
-            s_registry.Add("Flic", new List<string>());
-            s_registry.Add("Bmap", new List<string>());
-            s_registry.Add("Ovly", new List<string>());
-            s_registry.Add("Font", new List<string>());
-            s_registry.Add("Synonym", new List<string>());
-            s_registry.Add("String", new List<string>());
-            s_registry.Add("Skill", new List<string>());
-            s_registry.Add("Palette", new List<string>());
-            s_registry.Add("Texture", new List<string>());
-            s_registry.Add("Wall", new List<string>());
-            s_registry.Add("Region", new List<string>());
-            s_registry.Add("Thing", new List<string>());
-            s_registry.Add("Actor", new List<string>());
-            s_registry.Add("Way", new List<string>());
-            s_registry.Add("Text", new List<string>());
-            s_registry.Add("Overlay", new List<string>());
-            s_registry.Add("Panel", new List<string>());
-            s_registry.Add("View", new List<string>());
-            s_registry.Add("Action", new List<string>());
+            for (int i = 0; i < s_types.Length; i++)
+            {
+                s_typeIndex.Add(s_types[i], i);
+                s_names[i] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
         }
 
         public static bool Is(string obj, string name)
         {
-            if (s_registry.TryGetValue(obj, out List<string> skills))
-            {
-                return skills.Contains(name, StringComparer.OrdinalIgnoreCase);
-            }
-            return false;
+            return s_typeIndex.TryGetValue(obj, out int type) && s_names[type].Contains(name);
         }
 
         public static bool Identify(out string obj, string name)
         {
-            foreach (KeyValuePair<string, List<string>> kvp in s_registry)
+            if (s_owner.TryGetValue(name, out int type))
             {
-                if (kvp.Value.Contains(name))
-                {
-                    obj = kvp.Key;
-                    return true;
-                }
+                obj = s_types[type];
+                return true;
             }
             obj = string.Empty;
             return false;
@@ -70,19 +55,19 @@ namespace WDL2CS
              *   This can lead to wrong identification results, but this case should be very rare to non-existent
              *   out in the wild.
              */
-            if (s_registry.TryGetValue(type, out List<string> id))
+            if (s_typeIndex.TryGetValue(type, out int index))
             {
-                if (!id.Contains(name))
-                    id.Add(name);
-                //else
-                //Console.WriteLine("(W) IDENTIFIERS ignore double definition: " + name);
+                s_names[index].Add(name);
+                if (!s_owner.TryGetValue(name, out int owner) || index < owner)
+                    s_owner[name] = index;
             }
         }
 
         public static void Clear()
         {
-            foreach (List<string> names in s_registry.Values)
+            foreach (HashSet<string> names in s_names)
                 names.Clear();
+            s_owner.Clear();
         }
         
     }

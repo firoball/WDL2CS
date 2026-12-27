@@ -1326,7 +1326,7 @@ $$ = Nodes.AddIdentifierPatch($1, $2, $3);
             <RIGHTSIDE>
                 <RULE name="BasicKeyword"/>
                 <CODE>
-                    $$ = $1; //TODO: AddIdentifier?
+                    $$ = $1; //TODO: FormatIdentifier?
 
                 </CODE>
             </RIGHTSIDE>
