@@ -6,3 +6,4 @@
 *.bak
 /code/bin
 *.meta
+.idea
