@@ -126,12 +126,27 @@ namespace WDL2CS
 
         }
 
+        private string ResolveFile(string file)
+        {
+            string direct = Path.Combine(m_path, file);
+            if (File.Exists(direct))
+                return direct;
+
+            string dir = string.IsNullOrEmpty(m_path) ? "." : m_path;
+            foreach (string candidate in Directory.GetFiles(dir))
+            {
+                if (string.Equals(Path.GetFileName(candidate), file, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+            }
+            return direct;
+        }
+
         private void Include(StringBuilder sb, string file)
         {
+            string pathFile = ResolveFile(file);
             try
             {
                 Console.WriteLine("(I) PREPROCESSOR processing include: " + file);
-                string pathFile = Path.Combine(m_path, file);
                 string stream = File.ReadAllText(pathFile, Encoding.ASCII);
                 Parse(sb, ref stream);
             }
