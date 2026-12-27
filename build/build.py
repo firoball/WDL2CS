@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the parser (using vccgen) and the scanner from the grammar and templates set in build.ini."""
+"""Builds the parser (using vccgen) and the scanner from the configuration and templates set in build.ini."""
 import argparse
 import configparser
 import os
@@ -98,9 +98,9 @@ def csharp_string(text):
     return "".join(escapes.get(c, c if " " <= c <= "~" else f"\\u{ord(c):04x}") for c in text)
 
 
-def scanner_source(grammar_path, template_path):
+def scanner_source(configuration_path, template_path):
     tokens, starts = [], []
-    for element in ET.parse(grammar_path).getroot().find("SCANNER"):
+    for element in ET.parse(configuration_path).getroot().find("SCANNER"):
         token, regex = element.get("token"), element.get("value")
         name = "t_ignore" if token == "IGNORE" else f"t_{token}"
         tokens.append(f"            tList.Add({name});")
@@ -164,19 +164,19 @@ def vccgen_script(config):
 def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
     config = read_config(CONFIG)
-    grammar = configured_path(config, "input", "grammar")
+    configuration = configured_path(config, "input", "configuration")
     parser_template = configured_path(config, "input", "parser_template")
     scanner_template = configured_path(config, "input", "scanner_template")
     parser_output = configured_path(config, "output", "parser")
     scanner_output = configured_path(config, "output", "scanner")
 
-    scanner = scanner_source(grammar, scanner_template)
+    scanner = scanner_source(configuration, scanner_template)
     vccgen = vccgen_script(config)
     options = ["--no-default-scanner"]
-    print(f"build.py: grammar={relative(grammar)}, parser_template={relative(parser_template)}, "
+    print(f"build.py: configuration={relative(configuration)}, parser_template={relative(parser_template)}, "
           f"scanner_template={relative(scanner_template)}, vccgen={relative(vccgen)}, "
           f"options={' '.join(options)}", flush=True)
-    command = [sys.executable, str(vccgen), str(grammar), str(parser_template), str(parser_output), *options]
+    command = [sys.executable, str(vccgen), str(configuration), str(parser_template), str(parser_output), *options]
     if subprocess.run(command).returncode != 0:
         sys.exit("parser generation failed")
     with open(scanner_output, "w", encoding="latin-1", newline="") as file:

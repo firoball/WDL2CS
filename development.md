@@ -113,10 +113,10 @@ The generated files are part of the repository, so this is only required after c
 
 | Folder | Content |
 | --- | --- |
-| `build` | build script `build.py` and its configuration `build.ini` |
+| `build` | build script `build.py`, editor start script `edit.py` and their configuration `build.ini` |
 | `vcc` | grammar `parser_vcc.xml` and templates `yacc.ctpl` (parser), `scanner.ctpl` (scanner) |
 | `ext/vccgen` | parser generator (git submodule) |
-| `kfg` | grammar source for **kfgEdit** |
+| `kfg` | plain text grammar `parser.txt` |
 
 ### Initial setup
 
@@ -135,11 +135,19 @@ On Windows use `py build\build.py`.
 The script logs the parameters used and the files written. Check the output for reported conflicts.
 All input and output files and the location of **vccgen** are set in `build/build.ini`.
 
+### Editing
+
+      python3 build/edit.py
+
+On Windows use `py build\edit.py`.
+
+This opens **vccedit**, the browser editor of **vccgen**, with the grammar and configuration set in `build/build.ini`.
+
 ### Making changes
 
 * **Tokens:** regular expressions are defined in the `SCANNER` section of `vcc/parser_vcc.xml`. Their order defines the priority for matches of equal length. The scanner skips whitespaces and commas itself (`IsSeparator`), so the `IGNORE` expression has to include them.
 * **Actions:** code for the grammar rules is defined in the `RULES` section of `vcc/parser_vcc.xml`.
-* **Grammar rules:** edit `kfg/parser.txt` and export it to `vcc/parser_vcc.xml` with **kfgEdit** (Windows only). The build itself only reads the XML file.
+* **Grammar rules:** edit `kfg/parser.txt` and keep `vcc/parser_vcc.xml` in line with it using **vccedit**. The build itself only reads the XML file.
 * **Generated code:** never edit `Parser.cs` or `Scanner.cs` directly, change the templates instead.
 
 ## Legacy: building with AtoCC
