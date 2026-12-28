@@ -143,6 +143,15 @@ namespace WDL2CS
                         if (m_parameters[0].NodeType == NodeType.Container)
                         {
                             List<Node> children = m_parameters[0].Children;
+
+                            //Patch identifiers split by whitespace
+                            if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
+                            {
+                                children[0] = new Node(children[0].Data + m_parameters[1].Data, NodeType.Identifier);
+                                m_parameters.RemoveAt(1);
+                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data + m_parameters[1].Data);
+                            }
+
                             if ((children.Count > 1) && (children.Last().NodeType == NodeType.Property))
                             {
                                 List<Node> maxchildren = new List<Node>(children);
@@ -161,28 +170,27 @@ namespace WDL2CS
                         break;
 
                     case "if_min":
-                        //Patch identifiers split by whitespace
-                        if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
-                        {
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Children[0].Data + " " + m_parameters[0].Children[1].Data);
-                            m_parameters[0] = new Node(m_parameters[0].Data + m_parameters[1].Data, NodeType.Identifier);
-                            m_parameters.RemoveAt(1);
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Data);
-                        }
-                        
                         //Remove .Val from Skill
                         Node if_min_prop = new Node("min", NodeType.Property);
                         Node if_min = m_parameters[0];
                         if (m_parameters[0].NodeType == NodeType.Container)
                         {
                             List<Node> children = m_parameters[0].Children;
+
+                            //Patch identifiers split by whitespace
+                            if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
+                            {
+                                children[0] = new Node(children[0].Data + m_parameters[1].Data, NodeType.Identifier);
+                                m_parameters.RemoveAt(1);
+                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data + m_parameters[1].Data);
+                            }
+
                             if ((children.Count > 1) && (children.Last().NodeType == NodeType.Property))
                             {
                                 List<Node> minchildren = new List<Node>(children);
                                 minchildren.Remove(minchildren.Last());
                                 if_min = new Node(minchildren);
                             }
-
                         }
                         m_parameters.Insert(1, new Node(if_min, if_min_prop)); //provide additional Node for optional use
 
