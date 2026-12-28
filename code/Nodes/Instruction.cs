@@ -128,6 +128,14 @@ namespace WDL2CS
                         break;
 
                     case "if_max":
+                        //Patch identifiers split by whitespace
+                        if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
+                        {
+                            m_parameters[0] = new Node(m_parameters[0].Data + m_parameters[1].Data, NodeType.Identifier);
+                            m_parameters.RemoveAt(1);
+                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Data);
+                        }
+
                         //Remove .Val from Skill
                         Node if_max_prop = new Node("max", NodeType.Property);
                         Node if_max = m_parameters[0];
@@ -152,6 +160,14 @@ namespace WDL2CS
                         break;
 
                     case "if_min":
+                        //Patch identifiers split by whitespace
+                        if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
+                        {
+                            m_parameters[0] = new Node(m_parameters[0].Data + m_parameters[1].Data, NodeType.Identifier);
+                            m_parameters.RemoveAt(1);
+                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Data);
+                        }
+                        
                         //Remove .Val from Skill
                         Node if_min_prop = new Node("min", NodeType.Property);
                         Node if_min = m_parameters[0];
