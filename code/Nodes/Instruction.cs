@@ -128,15 +128,6 @@ namespace WDL2CS
                         break;
 
                     case "if_max":
-                        //Patch identifiers split by whitespace
-                        if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
-                        {
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Children[0].Data + " " + m_parameters[0].Children[1].Data);
-                            m_parameters[0] = new Node(m_parameters[0].ToString() + m_parameters[1].Data, NodeType.Identifier);
-                            m_parameters.RemoveAt(1);
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Data);
-                        }
-
                         //Remove .Val from Skill
                         Node if_max_prop = new Node("max", NodeType.Property);
                         Node if_max = m_parameters[0];
@@ -149,7 +140,7 @@ namespace WDL2CS
                             {
                                 children[0] = new Node(children[0].Data + m_parameters[1].Data, NodeType.Identifier);
                                 m_parameters.RemoveAt(1);
-                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data + m_parameters[1].Data);
+                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data);
                             }
 
                             if ((children.Count > 1) && (children.Last().NodeType == NodeType.Property))
@@ -182,7 +173,7 @@ namespace WDL2CS
                             {
                                 children[0] = new Node(children[0].Data + m_parameters[1].Data, NodeType.Identifier);
                                 m_parameters.RemoveAt(1);
-                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data + m_parameters[1].Data);
+                                Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data);
                             }
 
                             if ((children.Count > 1) && (children.Last().NodeType == NodeType.Property))
