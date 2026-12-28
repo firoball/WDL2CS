@@ -164,7 +164,7 @@ namespace WDL2CS
                         //Patch identifiers split by whitespace
                         if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
                         {
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Children.Count + " " + m_parameters[0].NodeType);
+                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Children[0].Data + " " + m_parameters[0].Children[1].Data);
                             m_parameters[0] = new Node(m_parameters[0].Data + m_parameters[1].Data, NodeType.Identifier);
                             m_parameters.RemoveAt(1);
                             Console.WriteLine("(W) INSTRUCTION merged split identifier " + m_parameters[0].Data);
