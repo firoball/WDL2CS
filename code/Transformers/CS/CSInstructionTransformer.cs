@@ -28,7 +28,7 @@ namespace WDL2CS.Transformers.CS
                     switch (scommand)
                     {
                         case "abs":
-                            o = $"{parameters[0]} = {parameters[2]}({parameters[1]});";
+                            o = $"{parameters[0]} = {new Node("abs", NodeType.Math)}({parameters[1]});";
                             break;
 
                         case "accel":
@@ -44,7 +44,7 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "addt":
-                            o = $"{parameters[0]} += {parameters[1]} * {parameters[2]};";
+                            o = $"{parameters[0]} += {parameters[1]} * {InstructionModernizer.TimeCorrection()};";
                             break;
 
                         case "and":
@@ -52,7 +52,7 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "asin":
-                            o = $"{parameters[0]} = {parameters[2]}({parameters[1]});";
+                            o = $"{parameters[0]} = {new Node("asin", NodeType.Math)}({parameters[1]});";
                             break;
 
                         case "beep":
@@ -163,13 +163,13 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "if_max":
-                            o = $"if ({parameters[0]} >= {parameters[1]})";
-                            o += TryAddGoto(parameters);
+                            o = $"if ({parameters[0]} >= {InstructionModernizer.Limit(parameters[0], "max")})";
+                            o += TryAddGoto(parameters, 1);
                             break;
 
                         case "if_min":
-                            o = $"if ({parameters[0]} <= {parameters[1]})";
-                            o += TryAddGoto(parameters);
+                            o = $"if ({parameters[0]} <= {InstructionModernizer.Limit(parameters[0], "min")})";
+                            o += TryAddGoto(parameters, 1);
                             break;
 
                         case "inkey":
@@ -382,16 +382,12 @@ namespace WDL2CS.Transformers.CS
                                 o = $"Player.Shoot();";
                             break;
 
-                        case "skip":
-                            o = $"goto {parameters[1]};";
-                            break;
-
                         case "sin":
-                            o = $"{parameters[0]} = {parameters[2]}({parameters[1]});";
+                            o = $"{parameters[0]} = {new Node("sin", NodeType.Math)}({parameters[1]});";
                             break;
 
                         case "sqrt":
-                            o = $"{parameters[0]} = {parameters[2]}({parameters[1]});";
+                            o = $"{parameters[0]} = {new Node("sqrt", NodeType.Math)}({parameters[1]});";
                             break;
 
                         case "stop_demo":
@@ -411,7 +407,7 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "subt":
-                            o = $"{parameters[0]} -= {parameters[1]} * {parameters[2]};";
+                            o = $"{parameters[0]} -= {parameters[1]} * {InstructionModernizer.TimeCorrection()};";
                             break;
 
                         case "tilt":
@@ -432,10 +428,10 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "while":
-                            if (parameters.Count < 2) //while(1) patch -> C# needs while(true)
-                                o = $"while {parameters[0]}";
+                            if (IsEndless(parameters[0])) //while(1) patch -> C# needs while(true)
+                                o = "while (true)";
                             else
-                                o = $"while {parameters[1]}";
+                                o = $"while {parameters[0]}";
                             break;
 
                         default:
@@ -466,10 +462,27 @@ namespace WDL2CS.Transformers.CS
 
         private string TryAddGoto(List<Node> parameters)
         {
-            if (parameters.Count > 2 && parameters[2].NodeType != NodeType.Number) //third parameter - if not numeric - is goto label
-                return $" {{ goto {parameters[2]}; }}";
+            return TryAddGoto(parameters, 2);
+        }
+
+        private string TryAddGoto(List<Node> parameters, int label)
+        {
+            if (parameters.Count > label && parameters[label].NodeType != NodeType.Number) //label parameter - if not numeric - is goto label
+                return $" {{ goto {parameters[label]}; }}";
             else
                 return string.Empty;
+        }
+
+        //matches "(", "(", positive number, ")", ")"
+        private static bool IsEndless(Node condition)
+        {
+            if (condition.NodeType != NodeType.Container || condition.Children.Count != 3 ||
+                condition.Children[1].NodeType != NodeType.Container)
+                return false;
+
+            List<Node> expression = condition.Children[1].Children;
+            return expression.Count == 3 && expression[1].NodeType == NodeType.Number &&
+                int.TryParse(expression[1].Data, out int n) && n > 0;
         }
     }
 }

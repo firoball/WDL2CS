@@ -21,6 +21,9 @@ namespace WDL2CS.Transformers.CS
             string className = "Action__" + instName;
 
             //Update instruction list in order to make it compatible to C#
+            instructions = InstructionModernizer.Modernize(name.Data, instructions,
+                ModernizeOptions.SkipToGoto | ModernizeOptions.Blocks | ModernizeOptions.BlockSafeJumps);
+            AppendEnd(instructions);
             interruptable = IsInterruptable(instructions);
             m_conditions = new Dictionary<int, Node>();
 
@@ -41,15 +44,18 @@ namespace WDL2CS.Transformers.CS
 
             if (instructions != null)
             {
-                foreach (Instruction inst in instructions)
+                for (int i = 0; i < instructions.Count; i++)
                 {
+                    Instruction inst = instructions[i];
                     try
                     {
                         //WDL allows isolated "else" (bug of scripting language)
                         //keep track of the last if, so the isolated "else" can be fixed with a negated condition
                         if (inst.Command.StartsWith("if", StringComparison.OrdinalIgnoreCase) && inst.Parameters.Count > 0)
                         {
-                            PushCondition(inst.Parameters[0]);
+                            //IF_* conditions consist of several parameters, parentheses allow negation
+                            Node condition = InstructionModernizer.Condition(inst);
+                            PushCondition(condition == null ? inst.Parameters[0] : new Node(new Node("("), condition, new Node(")")));
                         }
                         //special case: "else" was found without previous closing bracket
                         //take last stored "if"-condiftion, negate it and replace "else" with an "if"
@@ -81,6 +87,10 @@ namespace WDL2CS.Transformers.CS
                             string f = temp.Format(instName);
                             if (!string.IsNullOrEmpty(f))
                                 sb.Append(UpdateIndent(temp.Command, f));
+
+                            //C# requires a statement following a label
+                            if (inst.CommandType == NodeType.GotoLabel && i < instructions.Count - 1 && instructions[i + 1].Command.StartsWith("}"))
+                                sb.Append(UpdateIndent(";"));
                         }
 
                         last = inst;
@@ -99,6 +109,26 @@ namespace WDL2CS.Transformers.CS
                 sb.Append(UpdateIndent(c + ";"));
             }
         }
+
+        //always yield at end of function!
+        private static void AppendEnd(List<Instruction> instructions)
+        {
+            if (instructions.Count > 0)
+            {
+                Instruction last = instructions[instructions.Count - 1];
+                if (last.CommandType == NodeType.Reserved &&
+                    (
+                        last.Command.Equals("Branch", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("End", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("Goto", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("Exit", StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                    return;
+            }
+            instructions.Add(new Instruction(new Node("END", NodeType.Reserved), false));
+        }
+
         private bool IsInterruptable(List<Instruction> instructions)
         {
             bool interruptable = false;
