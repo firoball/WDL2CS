@@ -21,6 +21,9 @@ namespace WDL2CS.Transformers.CS
             string className = "Action__" + instName;
 
             //Update instruction list in order to make it compatible to C#
+            instructions = InstructionModernizer.Modernize(name.Data, instructions,
+                ModernizeOptions.SkipToGoto | ModernizeOptions.Blocks | ModernizeOptions.BlockSafeJumps);
+            AppendEnd(instructions);
             interruptable = IsInterruptable(instructions);
             m_conditions = new Dictionary<int, Node>();
 
@@ -99,6 +102,26 @@ namespace WDL2CS.Transformers.CS
                 sb.Append(UpdateIndent(c + ";"));
             }
         }
+
+        //always yield at end of function!
+        private static void AppendEnd(List<Instruction> instructions)
+        {
+            if (instructions.Count > 0)
+            {
+                Instruction last = instructions[instructions.Count - 1];
+                if (last.CommandType == NodeType.Reserved &&
+                    (
+                        last.Command.Equals("Branch", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("End", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("Goto", StringComparison.OrdinalIgnoreCase) ||
+                        last.Command.Equals("Exit", StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                    return;
+            }
+            instructions.Add(new Instruction(new Node("END", NodeType.Reserved), false));
+        }
+
         private bool IsInterruptable(List<Instruction> instructions)
         {
             bool interruptable = false;
