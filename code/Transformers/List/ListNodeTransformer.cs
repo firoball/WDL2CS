@@ -147,20 +147,10 @@ namespace WDL2CS.Transformers.List
             return new string(a);
         }
 
+        //names are delivered as written in the script, in lower case
         private string FormatIdentifier(string input)
         {
-            //remove unknown and non-allowed characters
-            input = input.Replace("-", "");
-            input = input.Replace("?", "");
-            input = input.Replace(".", "");
-            input = input.ToLower();
-            //patch all identifiers conflicting with C# language (except for null)
-            if (!input.IsValidIdentifier() /*&& !input.Equals("null")*/)
-            {
-                Console.WriteLine("(I) LISTNODETRANSFORMER patched identifier " + input);
-                input = "__" + input;
-            }
-            return input;
+            return input.ToLower();
         }
 
 
