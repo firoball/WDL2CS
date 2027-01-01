@@ -11,7 +11,8 @@ namespace WDL2CS
         SkipToGoto = 1,
         /// <summary>Encloses the instructions guarded by IF_* and ELSE in braces.</summary>
         Blocks = 2,
-        /// <summary>IF_* becomes if (condition) with a block. IF_EQUAL and IF_NEQUAL on targets are kept.</summary>
+        /// <summary>IF_* becomes if (condition) with a block, or with gotos if the block
+        /// contains a jump label.</summary>
         Conditions = 4,
         /// <summary>ADD, SUB, ADDT and SUBT become RULE.</summary>
         Arithmetic = 8,
@@ -29,17 +30,12 @@ namespace WDL2CS
         {
             List<Instruction> instructions = source == null ? new List<Instruction>() : new List<Instruction>(source);
 
-            //an ELSE apart from its IF_* cannot be expressed with blocks, keep the IF_* form in this case
-            if ((options & ModernizeOptions.Conditions) != 0 && HasDetachedElse(instructions))
-            {
-                Console.WriteLine("(W) ACTION IF_ instructions kept due to detached ELSE in " + actionName);
-                options &= ~ModernizeOptions.Conditions;
-            }
+            HashSet<Instruction> insertedBlocks = ProcessStructure(actionName, instructions, options);
 
-            ProcessStructure(actionName, instructions, options);
-
-            if ((options & ModernizeOptions.BlockSafeJumps) != 0)
+            if ((options & (ModernizeOptions.BlockSafeJumps | ModernizeOptions.Conditions)) != 0)
                 FlattenJumpTargets(instructions);
+            if ((options & ModernizeOptions.BlockSafeJumps) == 0 && (options & ModernizeOptions.Conditions) != 0)
+                RemoveLabelledBlocks(instructions, insertedBlocks);
 
             if ((options & (ModernizeOptions.Conditions | ModernizeOptions.Arithmetic)) != 0)
                 RewriteCommands(instructions, options);
@@ -63,13 +59,6 @@ namespace WDL2CS
                 right = Limit(left, "min");
             else
                 right = parameters[1];
-
-            //C# compares actor targets by Equals
-            if ((IsCommand(instruction, "if_equal") || IsCommand(instruction, "if_nequal")) && Util.HasProperty(left, "target"))
-            {
-                Node equals = new Node(left, new Node(".Equals(", NodeType.Operator), new Node(right, new Node(")")));
-                return IsCommand(instruction, "if_equal") ? equals : new Node(new Node("!"), equals);
-            }
 
             return new Node(left, new Node(op, NodeType.Operator), right);
         }
@@ -104,12 +93,12 @@ namespace WDL2CS
         }
 
         //parameter index of the optional jump label of an IF_* instruction
-        private static int LabelIndex(Instruction instruction)
+        public static int LabelIndex(Instruction instruction)
         {
             return (IsCommand(instruction, "if_max") || IsCommand(instruction, "if_min")) ? 1 : 2;
         }
 
-        private static bool HasJumpLabel(Instruction instruction)
+        public static bool HasJumpLabel(Instruction instruction)
         {
             return instruction.Parameters.Count > LabelIndex(instruction);
         }
@@ -123,10 +112,6 @@ namespace WDL2CS
                 return false;
             if (parameters.Count > label && parameters[label].NodeType == NodeType.Number)
                 return false;
-            //targets are no numeric values
-            if ((IsCommand(instruction, "if_equal") || IsCommand(instruction, "if_nequal")) && Util.HasProperty(parameters[0], "target"))
-                return false;
-
             return true;
         }
 
@@ -144,24 +129,9 @@ namespace WDL2CS
             }
         }
 
-        private static bool HasDetachedElse(List<Instruction> instructions)
-        {
-            List<Instruction> code = instructions.FindAll(x => x.CommandType != NodeType.GotoLabel);
-            for (int i = 0; i < code.Count; i++)
-            {
-                if (!IsCommand(code[i], "else") || (i < code.Count - 1 && IsCommand(code[i + 1], "{")))
-                    continue;
-
-                bool followsBlock = i > 0 && IsCommand(code[i - 1], "}");
-                bool followsGuarded = i > 1 && IsOldIf(code[i - 2]) && !HasJumpLabel(code[i - 2]);
-                if (!followsBlock && !followsGuarded)
-                    return true;
-            }
-            return false;
-        }
-
         //resolves Skip and inserts braces; must run while the IF_* commands are still unchanged
-        private static void ProcessStructure(string actionName, List<Instruction> instructions, ModernizeOptions options)
+        //returns the opening brackets which were inserted
+        private static HashSet<Instruction> ProcessStructure(string actionName, List<Instruction> instructions, ModernizeOptions options)
         {
             bool blockSafe = (options & ModernizeOptions.BlockSafeJumps) != 0;
             bool skipToGoto = (options & ModernizeOptions.SkipToGoto) != 0;
@@ -169,6 +139,7 @@ namespace WDL2CS
             bool conditions = (options & ModernizeOptions.Conditions) != 0;
 
             Dictionary<int, List<Instruction>> inserts = new Dictionary<int, List<Instruction>>();
+            HashSet<Instruction> insertedBlocks = new HashSet<Instruction>();
 
             //iterate through instruction list from end, so that new instructions can be inserted directly
             for (int i = instructions.Count - 1; i >= 0; i--)
@@ -220,7 +191,9 @@ namespace WDL2CS
                         //check for nested "if" blocks and advance instruction counter for closing bracket accordingly
                         int j = CountInstructionGroup(instructions, i + 1);
                         instructions.Insert(j, new Instruction(new Node("}"), false));
-                        instructions.Insert(i + 1, new Instruction(new Node("{"), false));
+                        Instruction open = new Instruction(new Node("{"), false);
+                        instructions.Insert(i + 1, open);
+                        insertedBlocks.Add(open);
                     }
                     else
                     {
@@ -236,6 +209,8 @@ namespace WDL2CS
                     instructions.InsertRange(i, markers);
                 }
             }
+
+            return insertedBlocks;
         }
 
         private static void ConvertSkip(string actionName, List<Instruction> instructions, int i, Dictionary<int, List<Instruction>> inserts, bool blockSafe)
@@ -361,7 +336,7 @@ namespace WDL2CS
             return pos + 1;
         }
 
-        //C# cannot jump into a block: IF_* blocks containing a jump label are replaced by gotos
+        //jumping into a block is not possible: IF_* blocks containing a jump label are replaced by gotos
         //IF_x a, b; label: X; becomes if (a x b) { goto label; } goto endif; label: X; endif:
         private static void FlattenJumpTargets(List<Instruction> instructions)
         {
@@ -410,6 +385,23 @@ namespace WDL2CS
             }
         }
 
+        //jump targets stay outside of inserted blocks, IF_* and ELSE keep their old form in this case
+        private static void RemoveLabelledBlocks(List<Instruction> instructions, HashSet<Instruction> insertedBlocks)
+        {
+            for (int i = instructions.Count - 2; i >= 0; i--)
+            {
+                if (!insertedBlocks.Contains(instructions[i + 1]))
+                    continue;
+
+                int end = FindBlockEnd(instructions, i + 1) - 1; //closing bracket
+                if (instructions.FindIndex(i + 2, end - i - 2, x => x.CommandType == NodeType.GotoLabel) < 0)
+                    continue;
+
+                instructions.RemoveAt(end);
+                instructions.RemoveAt(i + 1);
+            }
+        }
+
         //position following the bracket which closes the block opened at pos
         private static int FindBlockEnd(List<Instruction> instructions, int pos)
         {
@@ -430,7 +422,8 @@ namespace WDL2CS
             {
                 Instruction instruction = instructions[i];
 
-                if ((options & ModernizeOptions.Conditions) != 0 && IsOldIf(instruction) && CanConvert(instruction))
+                if ((options & ModernizeOptions.Conditions) != 0 && IsOldIf(instruction) && CanConvert(instruction) &&
+                    (HasJumpLabel(instruction) || (i < instructions.Count - 1 && IsCommand(instructions[i + 1], "{"))))
                 {
                     bool jump = HasJumpLabel(instruction);
                     instructions[i] = CreateIf(instruction);

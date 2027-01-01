@@ -26,6 +26,7 @@ namespace WDL2CS.Transformers.CS
             AppendEnd(instructions);
             interruptable = IsInterruptable(instructions);
             m_conditions = new Dictionary<int, Node>();
+            Dictionary<int, Node> flags = FindDetachedElseConditions(instructions);
 
             sb.Append(UpdateIndent("private class " + className + " : Function<" + className + ">"));
             sb.Append(UpdateIndent("{"));
@@ -39,6 +40,10 @@ namespace WDL2CS.Transformers.CS
             sb.Append(UpdateIndent("}"));
             sb.Append(UpdateIndent("public override IEnumerator Logic()"));
             sb.Append(UpdateIndent("{"));
+            foreach (Node flag in flags.Values)
+            {
+                sb.Append(UpdateIndent("bool " + flag.Data + " = true;"));
+            }
 
             Instruction last = null;
 
@@ -51,11 +56,21 @@ namespace WDL2CS.Transformers.CS
                     {
                         //WDL allows isolated "else" (bug of scripting language)
                         //keep track of the last if, so the isolated "else" can be fixed with a negated condition
-                        if (inst.Command.StartsWith("if", StringComparison.OrdinalIgnoreCase) && inst.Parameters.Count > 0)
+                        string jump = string.Empty;
+                        if (IsCondition(inst))
                         {
-                            //IF_* conditions consist of several parameters, parentheses allow negation
-                            Node condition = InstructionModernizer.Condition(inst);
-                            PushCondition(condition == null ? inst.Parameters[0] : new Node(new Node("("), condition, new Node(")")));
+                            Node condition = GetCondition(inst);
+                            //an isolated "else" must not evaluate the condition again, store the result instead
+                            if (flags.TryGetValue(i, out Node flag))
+                            {
+                                sb.Append(UpdateIndent(flag.Data + " = " + CSInstructionTransformer.CompareTargets(condition) + ";"));
+                                if (InstructionModernizer.Condition(inst) != null && InstructionModernizer.HasJumpLabel(inst) &&
+                                    inst.Parameters[InstructionModernizer.LabelIndex(inst)].NodeType != NodeType.Number) //numbers are no labels
+                                    jump = " { goto " + inst.Parameters[InstructionModernizer.LabelIndex(inst)] + "; }";
+                                inst = new Instruction(new Node("if"), new Node(new Node("("), flag, new Node(")")));
+                                condition = flag;
+                            }
+                            PushCondition(condition);
                         }
                         //special case: "else" was found without previous closing bracket
                         //take last stored "if"-condiftion, negate it and replace "else" with an "if"
@@ -86,7 +101,7 @@ namespace WDL2CS.Transformers.CS
                             }
                             string f = temp.Format(instName);
                             if (!string.IsNullOrEmpty(f))
-                                sb.Append(UpdateIndent(temp.Command, f));
+                                sb.Append(UpdateIndent(temp.Command, f + jump));
 
                             //C# requires a statement following a label
                             if (inst.CommandType == NodeType.GotoLabel && i < instructions.Count - 1 && instructions[i + 1].Command.StartsWith("}"))
@@ -108,6 +123,51 @@ namespace WDL2CS.Transformers.CS
             {
                 sb.Append(UpdateIndent(c + ";"));
             }
+        }
+
+        private static bool IsCondition(Instruction instruction)
+        {
+            return instruction.Command.StartsWith("if", StringComparison.OrdinalIgnoreCase) && instruction.Parameters.Count > 0;
+        }
+
+        //condition of "if" and IF_*, enclosed in parentheses
+        private static Node GetCondition(Instruction instruction)
+        {
+            Node condition = InstructionModernizer.Condition(instruction);
+            return condition == null ? instruction.Parameters[0] : new Node(new Node("("), condition, new Node(")"));
+        }
+
+        //variables storing the result of conditions which are followed by an isolated "else", by instruction index
+        private static Dictionary<int, Node> FindDetachedElseConditions(List<Instruction> instructions)
+        {
+            Dictionary<int, Node> flags = new Dictionary<int, Node>();
+            Dictionary<int, int> conditions = new Dictionary<int, int>(); //instruction index by block depth
+            int depth = 0;
+
+            for (int i = 0; i < instructions.Count; i++)
+            {
+                Instruction instruction = instructions[i];
+                if (instruction.Command.StartsWith("{"))
+                {
+                    depth++;
+                }
+                else if (instruction.Command.StartsWith("}"))
+                {
+                    depth--;
+                }
+                else if (IsCondition(instruction))
+                {
+                    conditions[depth] = i;
+                }
+                else if (instruction.Command.StartsWith("else", StringComparison.OrdinalIgnoreCase) && conditions.TryGetValue(depth, out int index))
+                {
+                    if (i > 0 && !instructions[i - 1].Command.StartsWith("}"))
+                        flags[index] = new Node("condition" + flags.Count);
+                    conditions.Remove(depth);
+                }
+            }
+
+            return flags;
         }
 
         //always yield at end of function!
