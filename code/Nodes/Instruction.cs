@@ -43,13 +43,18 @@ namespace WDL2CS
         public Instruction(Node command, Node parameter) : this(command, parameter, true) { }
 
 
+        //copy without parameter setup
+        private Instruction(Instruction source) : this()
+        {
+            m_command = source.m_command;
+            m_count = source.m_count;
+            m_parameters.AddRange(source.m_parameters);
+        }
+
         /// <summary>Copy of the instruction with the parameter at index replaced, or appended.</summary>
         public Instruction WithParameter(int index, Node value)
         {
-            Instruction copy = new Instruction();
-            copy.m_command = m_command;
-            copy.m_count = m_count;
-            copy.m_parameters.AddRange(m_parameters);
+            Instruction copy = new Instruction(this);
             if (index < copy.m_parameters.Count)
                 copy.m_parameters[index] = value;
             else
