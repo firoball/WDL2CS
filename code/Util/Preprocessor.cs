@@ -93,6 +93,7 @@ namespace WDL2CS
         {
             try
             {
+                stream = SourcePatches.Apply(stream);
 
                 int pos = 0;
                 bool success = false;
