@@ -15,7 +15,7 @@ namespace WDL2CS
         Conditions = 4,
         /// <summary>ADD, SUB, ADDT and SUBT become RULE.</summary>
         Arithmetic = 8,
-        /// <summary>Keeps jump labels outside of blocks they cannot be jumped into (required for C#).</summary>
+        /// <summary>Keeps jump labels reachable for goto (required for C#).</summary>
         BlockSafeJumps = 16,
 
         Tidy = SkipToGoto | Conditions | Arithmetic
@@ -38,10 +38,40 @@ namespace WDL2CS
 
             ProcessStructure(actionName, instructions, options);
 
+            if ((options & ModernizeOptions.BlockSafeJumps) != 0)
+                FlattenJumpTargets(instructions);
+
             if ((options & (ModernizeOptions.Conditions | ModernizeOptions.Arithmetic)) != 0)
                 RewriteCommands(instructions, options);
 
             return instructions;
+        }
+
+        /// <summary>Comparison performed by an IF_* instruction, null for other instructions.</summary>
+        public static Node Condition(Instruction instruction)
+        {
+            string op = ConditionOperator(instruction);
+            List<Node> parameters = instruction.Parameters;
+            if (op == null || parameters.Count < LabelIndex(instruction))
+                return null;
+
+            Node left = parameters[0];
+            Node right;
+            if (IsCommand(instruction, "if_max"))
+                right = Limit(left, "max");
+            else if (IsCommand(instruction, "if_min"))
+                right = Limit(left, "min");
+            else
+                right = parameters[1];
+
+            //C# compares actor targets by Equals
+            if ((IsCommand(instruction, "if_equal") || IsCommand(instruction, "if_nequal")) && Util.HasProperty(left, "target"))
+            {
+                Node equals = new Node(left, new Node(".Equals(", NodeType.Operator), new Node(right, new Node(")")));
+                return IsCommand(instruction, "if_equal") ? equals : new Node(new Node("!"), equals);
+            }
+
+            return new Node(left, new Node(op, NodeType.Operator), right);
         }
 
         /// <summary>Reference to the MIN or MAX border value of a skill.</summary>
@@ -188,7 +218,7 @@ namespace WDL2CS
                     if (i < instructions.Count - 1)
                     {
                         //check for nested "if" blocks and advance instruction counter for closing bracket accordingly
-                        int j = CountInstructionGroup(instructions, i + 1, blockSafe);
+                        int j = CountInstructionGroup(instructions, i + 1);
                         instructions.Insert(j, new Instruction(new Node("}"), false));
                         instructions.Insert(i + 1, new Instruction(new Node("{"), false));
                     }
@@ -237,7 +267,7 @@ namespace WDL2CS
 
             string label = "skip" + i + "to" + index;
             instructions[i] = CreateGoto(new Node(label, NodeType.Identifier), skip.Count);
-            Instruction marker = new Instruction(new Node(label, NodeType.GotoLabel), false);
+            Instruction marker = CreateLabel(label);
             //instruction needs to be inserted above current one. Buffer and insert later
             //otherwise iteration can break on direct insertion
             if (index < i)
@@ -253,6 +283,11 @@ namespace WDL2CS
             {
                 instructions.Insert(index, marker);
             }
+        }
+
+        private static Instruction CreateLabel(string name)
+        {
+            return new Instruction(new Node(name, NodeType.GotoLabel), false);
         }
 
         private static Instruction CreateGoto(Node label, bool count)
@@ -284,7 +319,7 @@ namespace WDL2CS
                 {
                     i++;
                 }
-                else if (blockSafe)
+                else if (blockSafe && !IsOldIf(instructions[i]))
                 {
                     //code tries to jump into if block - C# does not allow this; at least make file compilable by moving marker up
                     Console.WriteLine("(W) ACTION patch invalid jump marker after " + actionName + ": " + instructions[i].Command + " " + instructions[i].Parameters[0]);
@@ -306,35 +341,73 @@ namespace WDL2CS
 
         //identify nested "IF_" instructions and test for opening brackets
         //brackets are guaranteed to have been added already due to traversing instruction list backwards
-        //returns the position of the closing bracket for the group starting at pos
-        private static int CountInstructionGroup(List<Instruction> instructions, int pos, bool blockSafe)
+        //returns the position following the group starting at pos
+        private static int CountInstructionGroup(List<Instruction> instructions, int pos)
         {
-            if (!blockSafe)
+            //jump markers belong to the following instruction
+            while (pos < instructions.Count - 1 && instructions[pos].CommandType == NodeType.GotoLabel)
+                pos++;
+
+            Instruction first = instructions[pos];
+            bool blockFollows = pos < instructions.Count - 1 && IsCommand(instructions[pos + 1], "{");
+
+            if (IsCommand(first, "{"))
+                return FindBlockEnd(instructions, pos);
+            if (blockFollows && (IsOldIf(first) || IsCommand(first, "if") || IsCommand(first, "while") || IsCommand(first, "else")))
+                return FindBlockEnd(instructions, pos + 1);
+            if (IsOldIf(first) && !HasJumpLabel(first) && pos < instructions.Count - 1)
+                return CountInstructionGroup(instructions, pos + 1);
+
+            return pos + 1;
+        }
+
+        //C# cannot jump into a block: IF_* blocks containing a jump label are replaced by gotos
+        //IF_x a, b; label: X; becomes if (a x b) { goto label; } goto endif; label: X; endif:
+        private static void FlattenJumpTargets(List<Instruction> instructions)
+        {
+            //inner blocks have higher indices and are processed first
+            for (int i = instructions.Count - 2; i >= 0; i--)
             {
-                //jump markers belong to the following instruction
-                while (pos < instructions.Count - 1 && instructions[pos].CommandType == NodeType.GotoLabel)
-                    pos++;
+                Instruction instruction = instructions[i];
+                if (!IsOldIf(instruction) || instruction.Parameters.Count != LabelIndex(instruction) || !IsCommand(instructions[i + 1], "{"))
+                    continue;
 
-                Instruction first = instructions[pos];
-                bool blockFollows = pos < instructions.Count - 1 && IsCommand(instructions[pos + 1], "{");
+                int end = FindBlockEnd(instructions, i + 1) - 1; //closing bracket
+                List<Instruction> body = instructions.GetRange(i + 2, end - i - 2);
+                if (Condition(instruction) == null || !body.Exists(x => x.CommandType == NodeType.GotoLabel))
+                    continue;
 
-                if (IsCommand(first, "{"))
-                    return FindBlockEnd(instructions, pos);
-                if (blockFollows && (IsOldIf(first) || IsCommand(first, "if") || IsCommand(first, "while") || IsCommand(first, "else")))
-                    return FindBlockEnd(instructions, pos + 1);
-                if (IsOldIf(first) && !HasJumpLabel(first) && pos < instructions.Count - 1)
-                    return CountInstructionGroup(instructions, pos + 1, blockSafe);
+                //the condition jumps to the start of the block, use the label located there if present
+                bool labelled = body[0].CommandType == NodeType.GotoLabel;
+                string bodyLabel = labelled ? body[0].Command : "body_" + i;
+                if (!labelled)
+                    body.Insert(0, CreateLabel(bodyLabel));
 
-                return pos + 1;
+                //an ELSE block keeps its braces and is placed where the failed condition continues
+                List<Instruction> elseBlock = new List<Instruction>();
+                int next = end + 1;
+                if (end + 2 < instructions.Count && IsCommand(instructions[end + 1], "else") && IsCommand(instructions[end + 2], "{"))
+                {
+                    next = FindBlockEnd(instructions, end + 2);
+                    elseBlock = instructions.GetRange(end + 2, next - end - 2);
+                }
+
+                string endLabel = "endif_" + i;
+                List<Instruction> flat = new List<Instruction>
+                {
+                    CreateIf(instruction),
+                    new Instruction(new Node("{"), false),
+                    CreateGoto(new Node(bodyLabel, NodeType.Identifier), false),
+                    new Instruction(new Node("}"), false)
+                };
+                flat.AddRange(elseBlock);
+                flat.Add(CreateGoto(new Node(endLabel, NodeType.Identifier), false));
+                flat.AddRange(body);
+                flat.Add(CreateLabel(endLabel));
+
+                instructions.RemoveRange(i, next - i);
+                instructions.InsertRange(i, flat);
             }
-
-            int endpos = pos + 1;
-            //nested "if" with brackets found
-            if (IsOldIf(instructions[pos]) && (pos < instructions.Count - 1) && (instructions[pos + 1].Command[0] == '{'))
-            {
-                endpos = CountInstructionGroup(instructions, pos + 2, blockSafe);
-            }
-            return endpos;
         }
 
         //position following the bracket which closes the block opened at pos
@@ -399,17 +472,7 @@ namespace WDL2CS
 
         private static Instruction CreateIf(Instruction instruction)
         {
-            Node left = instruction.Parameters[0];
-            Node right;
-            if (IsCommand(instruction, "if_max"))
-                right = Limit(left, "max");
-            else if (IsCommand(instruction, "if_min"))
-                right = Limit(left, "min");
-            else
-                right = instruction.Parameters[1];
-
-            Node condition = new Node(left, new Node(ConditionOperator(instruction), NodeType.Operator), right);
-            Node parameter = new Node(new Node("("), condition, new Node(")"));
+            Node parameter = new Node(new Node("("), Condition(instruction), new Node(")"));
 
             return new Instruction(new Node("if", NodeType.Reserved), parameter, instruction.Count);
         }

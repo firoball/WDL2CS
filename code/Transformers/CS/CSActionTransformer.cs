@@ -44,15 +44,18 @@ namespace WDL2CS.Transformers.CS
 
             if (instructions != null)
             {
-                foreach (Instruction inst in instructions)
+                for (int i = 0; i < instructions.Count; i++)
                 {
+                    Instruction inst = instructions[i];
                     try
                     {
                         //WDL allows isolated "else" (bug of scripting language)
                         //keep track of the last if, so the isolated "else" can be fixed with a negated condition
                         if (inst.Command.StartsWith("if", StringComparison.OrdinalIgnoreCase) && inst.Parameters.Count > 0)
                         {
-                            PushCondition(inst.Parameters[0]);
+                            //IF_* conditions consist of several parameters, parentheses allow negation
+                            Node condition = InstructionModernizer.Condition(inst);
+                            PushCondition(condition == null ? inst.Parameters[0] : new Node(new Node("("), condition, new Node(")")));
                         }
                         //special case: "else" was found without previous closing bracket
                         //take last stored "if"-condiftion, negate it and replace "else" with an "if"
@@ -84,6 +87,10 @@ namespace WDL2CS.Transformers.CS
                             string f = temp.Format(instName);
                             if (!string.IsNullOrEmpty(f))
                                 sb.Append(UpdateIndent(temp.Command, f));
+
+                            //C# requires a statement following a label
+                            if (inst.CommandType == NodeType.GotoLabel && i < instructions.Count - 1 && instructions[i + 1].Command.StartsWith("}"))
+                                sb.Append(UpdateIndent(";"));
                         }
 
                         last = inst;
