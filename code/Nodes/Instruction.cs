@@ -43,6 +43,20 @@ namespace WDL2CS
         public Instruction(Node command, Node parameter) : this(command, parameter, true) { }
 
 
+        /// <summary>Copy of the instruction with the parameter at index replaced, or appended.</summary>
+        public Instruction WithParameter(int index, Node value)
+        {
+            Instruction copy = new Instruction();
+            copy.m_command = m_command;
+            copy.m_count = m_count;
+            copy.m_parameters.AddRange(m_parameters);
+            if (index < copy.m_parameters.Count)
+                copy.m_parameters[index] = value;
+            else
+                copy.m_parameters.Add(value);
+            return copy;
+        }
+
         public string Format(string nul)
         {
             //TEMP
@@ -113,14 +127,12 @@ namespace WDL2CS
 
                     case "if_max":
                     case "if_min":
-                        //Patch identifiers split by whitespace
-                        if (m_parameters[0].NodeType == NodeType.Container &&
-                            m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
+                        //matches e.g. "IF_MIN Geld 5;", which likely was meant to be "IF_MIN Geld5;"
+                        //the engine reads the number as jump parameter: SKIP 5 if the condition is true
+                        if (m_parameters.Count > 1 && m_parameters[1].NodeType == NodeType.Number)
                         {
-                            List<Node> children = m_parameters[0].Children;
-                            children[0] = new Node(children[0].Data + m_parameters[1].Data, NodeType.Identifier);
-                            m_parameters.RemoveAt(1);
-                            Console.WriteLine("(W) INSTRUCTION merged split identifier " + children[0].Data);
+                            Console.WriteLine("(W) INSTRUCTION number is used as SKIP, check for split identifier: " +
+                                command + " " + string.Join(" ", m_parameters.Select(x => x.Data)));
                         }
 
                         if (m_parameters.Count > 1 && m_parameters[1].NodeType != NodeType.Number) //second parameter - if not numeric - is goto label

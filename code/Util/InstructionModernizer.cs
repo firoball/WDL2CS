@@ -7,12 +7,11 @@ namespace WDL2CS
     enum ModernizeOptions
     {
         None = 0,
-        /// <summary>Skip becomes goto with a jump label.</summary>
+        /// <summary>Skip and numeric IF_* jump parameters become jumps to labels.</summary>
         SkipToGoto = 1,
         /// <summary>Encloses the instructions guarded by IF_* and ELSE in braces.</summary>
         Blocks = 2,
-        /// <summary>IF_* becomes if (condition) with a block, or with gotos if the block
-        /// contains a jump label.</summary>
+        /// <summary>IF_* becomes if (condition) with a block.</summary>
         Conditions = 4,
         /// <summary>ADD, SUB, ADDT and SUBT become RULE.</summary>
         Arithmetic = 8,
@@ -30,12 +29,13 @@ namespace WDL2CS
         {
             List<Instruction> instructions = source == null ? new List<Instruction>() : new List<Instruction>(source);
 
-            HashSet<Instruction> insertedBlocks = ProcessStructure(actionName, instructions, options);
-
-            if ((options & (ModernizeOptions.BlockSafeJumps | ModernizeOptions.Conditions)) != 0)
-                FlattenJumpTargets(instructions);
-            if ((options & ModernizeOptions.BlockSafeJumps) == 0 && (options & ModernizeOptions.Conditions) != 0)
-                RemoveLabelledBlocks(instructions, insertedBlocks);
+            BraceElse(actionName, instructions);
+            if ((options & ModernizeOptions.SkipToGoto) != 0)
+                ResolveJumps(actionName, instructions);
+            if ((options & (ModernizeOptions.Blocks | ModernizeOptions.Conditions)) != 0)
+                ResolveConditions(actionName, instructions);
+            if ((options & ModernizeOptions.BlockSafeJumps) != 0)
+                FlattenJumpTargets(actionName, instructions);
 
             if ((options & (ModernizeOptions.Conditions | ModernizeOptions.Arithmetic)) != 0)
                 RewriteCommands(instructions, options);
@@ -129,135 +129,211 @@ namespace WDL2CS
             }
         }
 
-        //resolves Skip and inserts braces; must run while the IF_* commands are still unchanged
-        //returns the opening brackets which were inserted
-        private static HashSet<Instruction> ProcessStructure(string actionName, List<Instruction> instructions, ModernizeOptions options)
+        /* The engine runs an action as a flat list of instructions:
+         * every statement is one instruction, including IF_*, IF, WHILE, ELSE and the closing
+         * bracket of WHILE (jump back). Jump labels and other brackets are no instructions.
+         * SKIP n skips n instructions. IF_* without jump parameter skips one instruction if the
+         * condition is false. Reaching ELSE skips its block. Jumping past the end ends the action.
+         */
+
+        //ELSE without brackets gets a block containing the following instruction
+        private static void BraceElse(string actionName, List<Instruction> instructions)
         {
-            bool blockSafe = (options & ModernizeOptions.BlockSafeJumps) != 0;
-            bool skipToGoto = (options & ModernizeOptions.SkipToGoto) != 0;
-            bool blocks = (options & ModernizeOptions.Blocks) != 0;
-            bool conditions = (options & ModernizeOptions.Conditions) != 0;
-
-            Dictionary<int, List<Instruction>> inserts = new Dictionary<int, List<Instruction>>();
-            HashSet<Instruction> insertedBlocks = new HashSet<Instruction>();
-
-            //iterate through instruction list from end, so that new instructions can be inserted directly
             for (int i = instructions.Count - 1; i >= 0; i--)
             {
-                //C# does not allow jumpin at end of { } block - move label after block
-                //this check must take place before the later checks as these might get triggered by error due to goto marker naming
-                if (instructions[i].CommandType == NodeType.GotoLabel)
-                {
-                    if (blockSafe)
-                    {
-                        int m = i;
-                        while ((m < instructions.Count - 1) && (instructions[m + 1].Command[0] == '}'))
-                        {
-                            m++;
-                        }
-                        if (m > i)
-                        {
-                            Console.WriteLine("(I) ACTION jump marker moved after closing bracket");
-                            instructions.Insert(m + 1, instructions[i]);
-                            instructions.RemoveAt(i);
-                        }
-                    }
-                }
+                if (!IsCommand(instructions[i], "else") || (i < instructions.Count - 1 && IsCommand(instructions[i + 1], "{")))
+                    continue;
 
-                //Transform "Skip" to "goto" and jump marker
-                else if (instructions[i].Command.StartsWith("Skip", StringComparison.OrdinalIgnoreCase))
+                if (i < instructions.Count - 1)
                 {
-                    if (skipToGoto)
-                        ConvertSkip(actionName, instructions, i, inserts, blockSafe);
+                    instructions.Insert(CountInstructionGroup(instructions, i + 1), new Instruction(new Node("}"), false));
+                    instructions.Insert(i + 1, new Instruction(new Node("{"), false));
                 }
-
-                //add brackets for "If_..." instructions, since these are transformed to bare "if"
-                else if (
-                    (
-                        IsOldIf(instructions[i]) &&
-                        //don't do this in case a jump label is supplied - no brackets needed
-                        !HasJumpLabel(instructions[i]) && (instructions[i].Parameters.Count > 0) &&
-                        (blocks || (conditions && CanConvert(instructions[i])))
-                    ) ||
-                    (
-                        (blocks || conditions) &&
-                        instructions[i].Command.StartsWith("Else", StringComparison.OrdinalIgnoreCase) &&
-                        (i < instructions.Count - 1) && (instructions[i + 1].Command[0] != '{')
-                    )
-                )
+                else
                 {
-                    if (i < instructions.Count - 1)
-                    {
-                        //check for nested "if" blocks and advance instruction counter for closing bracket accordingly
-                        int j = CountInstructionGroup(instructions, i + 1);
-                        instructions.Insert(j, new Instruction(new Node("}"), false));
-                        Instruction open = new Instruction(new Node("{"), false);
-                        instructions.Insert(i + 1, open);
-                        insertedBlocks.Add(open);
-                    }
-                    else
-                    {
-                        //in case no instruction follows after if_*, remove instruction
-                        Console.WriteLine("(W) ACTION remove incomplete statement in " + actionName + ": " + instructions[i].Command);
-                        instructions.RemoveAt(i);
-                    }
-                }
-
-                //check if any buffered instructions need to be inserted at current position
-                if (inserts.TryGetValue(i, out List<Instruction> markers))
-                {
-                    instructions.InsertRange(i, markers);
+                    Console.WriteLine("(W) ACTION remove incomplete statement in " + actionName + ": " + instructions[i].Command);
+                    instructions.RemoveAt(i);
                 }
             }
-
-            return insertedBlocks;
         }
 
-        private static void ConvertSkip(string actionName, List<Instruction> instructions, int i, Dictionary<int, List<Instruction>> inserts, bool blockSafe)
+        //instructions as counted by the engine
+        private static List<Instruction> CountedInstructions(List<Instruction> instructions)
         {
-            Instruction skip = instructions[i];
-            if (skip.Parameters.Count == 0)
+            List<Instruction> counted = new List<Instruction>();
+            Stack<bool> loops = new Stack<bool>();
+            for (int i = 0; i < instructions.Count; i++)
             {
-                Console.WriteLine("(W) ACTION remove incomplete statement in " + actionName + ": " + skip.Command);
-                instructions.RemoveAt(i);
-                return;
-            }
-
-            //special case: skip is used like goto with label instead of number
-            if (!Int32.TryParse(skip.Parameters[0].Data, out int num))
-            {
-                instructions[i] = CreateGoto(skip.Parameters[0], skip.Count);
-                return;
-            }
-
-            //standard case: Skip comes with number of lines to skip as parameter
-            int index = FindIndex(actionName, instructions, i, num, blockSafe);
-            if (index < 0)
-            {
-                //Skip tries to jump outside instruction list - throw warning and remove instruction
-                Console.WriteLine("(W) ACTION remove invalid statement in " + actionName + ": " + skip.Command + " " + skip.Parameters[0]);
-                instructions.RemoveAt(i);
-                return;
-            }
-
-            string label = "skip" + i + "to" + index;
-            instructions[i] = CreateGoto(new Node(label, NodeType.Identifier), skip.Count);
-            Instruction marker = CreateLabel(label);
-            //instruction needs to be inserted above current one. Buffer and insert later
-            //otherwise iteration can break on direct insertion
-            if (index < i)
-            {
-                if (!inserts.TryGetValue(index, out List<Instruction> markers))
+                Instruction instruction = instructions[i];
+                if (IsCommand(instruction, "{"))
+                    loops.Push(i > 0 && IsCommand(instructions[i - 1], "while"));
+                else if (IsCommand(instruction, "}"))
                 {
-                    markers = new List<Instruction>();
-                    inserts.Add(index, markers);
+                    if (loops.Count > 0 && loops.Pop())
+                        counted.Add(instruction);
                 }
-                markers.Add(marker);
+                else if (instruction.Count && instruction.CommandType != NodeType.GotoLabel)
+                    counted.Add(instruction);
+            }
+            return counted;
+        }
+
+        //replaces SKIP and numeric jump parameters of IF_* with jumps to labels
+        private static void ResolveJumps(string actionName, List<Instruction> instructions)
+        {
+            List<Instruction> counted = CountedInstructions(instructions);
+            Dictionary<int, string> labels = new Dictionary<int, string>();
+            //instructions are replaced after all labels are placed, null removes the instruction
+            Dictionary<Instruction, Instruction> replacements = new Dictionary<Instruction, Instruction>();
+
+            for (int k = 0; k < counted.Count; k++)
+            {
+                Instruction instruction = counted[k];
+                bool skip = IsCommand(instruction, "skip");
+                int parameter = skip ? 0 : LabelIndex(instruction);
+                if (!skip && !(IsOldIf(instruction) && ConditionOperator(instruction) != null && HasJumpLabel(instruction)))
+                    continue;
+
+                if (instruction.Parameters.Count == 0)
+                {
+                    Console.WriteLine("(W) ACTION remove incomplete statement in " + actionName + ": " + instruction.Command);
+                    replacements.Add(instruction, null);
+                    continue;
+                }
+
+                //a second jump label ("else" target) is not supported
+                if (!skip && instruction.Parameters.Count > parameter + 1)
+                    Console.WriteLine("(W) ACTION ignoring additional parameter in " + actionName + ": " +
+                        instruction.Command + " " + string.Join(", ", instruction.Parameters));
+
+                if (!Int32.TryParse(instruction.Parameters[parameter].Data, out int num))
+                {
+                    //SKIP is used like goto with a label instead of a number
+                    if (skip)
+                        replacements.Add(instruction, CreateGoto(instruction.Parameters[0], instruction.Count));
+                    continue;
+                }
+
+                //negative numbers count backwards from the jumping instruction
+                int target = num < 0 ? k + num : k + num + 1;
+                if (target < 0)
+                {
+                    Console.WriteLine("(W) ACTION remove invalid statement in " + actionName + ": " + instruction.Command + " " + num);
+                    replacements.Add(instruction, null);
+                }
+                else if (skip && target >= counted.Count)
+                {
+                    replacements.Add(instruction, CreateEnd(instruction.Count));
+                }
+                else
+                {
+                    Node label = new Node(Target(instructions, counted, labels, "skipto", target), NodeType.Identifier);
+                    replacements.Add(instruction, skip ? CreateGoto(label, instruction.Count) : instruction.WithParameter(parameter, label));
+                }
+            }
+
+            foreach (KeyValuePair<Instruction, Instruction> replacement in replacements)
+            {
+                int pos = IndexOf(instructions, replacement.Key);
+                if (replacement.Value == null)
+                    instructions.RemoveAt(pos);
+                else
+                    instructions[pos] = replacement.Value;
+            }
+        }
+
+        //label in front of the counted instruction with index target, inserted on first use
+        private static string Target(List<Instruction> instructions, List<Instruction> counted, Dictionary<int, string> labels, string prefix, int target)
+        {
+            target = Math.Min(target, counted.Count);
+            if (labels.TryGetValue(target, out string label))
+                return label;
+
+            label = prefix + target;
+            labels.Add(target, label);
+
+            if (target == counted.Count)
+            {
+                instructions.Add(CreateLabel(label));
+                instructions.Add(CreateEnd(false));
             }
             else
             {
-                instructions.Insert(index, marker);
+                int pos = IndexOf(instructions, counted[target]);
+                //ELSE skips its block
+                if (IsCommand(counted[target], "else") && pos < instructions.Count - 1 && IsCommand(instructions[pos + 1], "{"))
+                    pos = FindBlockEnd(instructions, pos + 1);
+                instructions.Insert(pos, CreateLabel(label));
             }
+            return label;
+        }
+
+        //turns IF_* without jump parameter into a block, or into jumps if more than a
+        //single statement is affected
+        private static void ResolveConditions(string actionName, List<Instruction> instructions)
+        {
+            List<Instruction> counted = CountedInstructions(instructions);
+            Dictionary<int, string> labels = new Dictionary<int, string>();
+
+            //front to back, as labels inserted here affect the following IF_*
+            for (int k = 0; k < counted.Count; k++)
+            {
+                Instruction instruction = counted[k];
+                if (!IsOldIf(instruction) || ConditionOperator(instruction) == null || instruction.Parameters.Count != LabelIndex(instruction))
+                    continue;
+
+                int pos = IndexOf(instructions, instruction);
+                if (pos == instructions.Count - 1)
+                {
+                    Console.WriteLine("(W) ACTION remove incomplete statement in " + actionName + ": " + instruction.Command);
+                    instructions.RemoveAt(pos);
+                    continue;
+                }
+
+                Instruction next = instructions[pos + 1];
+                if (IsSimple(next))
+                {
+                    instructions.Insert(pos + 2, new Instruction(new Node("}"), false));
+                    instructions.Insert(pos + 1, new Instruction(new Node("{"), false));
+                }
+                else if (IsCommand(next, "else") && pos + 2 < instructions.Count && IsCommand(instructions[pos + 2], "{"))
+                {
+                    //IF_* skips the ELSE instruction: its block runs if the condition is false
+                    string label = "endelse" + k;
+                    int end = FindBlockEnd(instructions, pos + 2);
+                    instructions.Insert(end, CreateLabel(label));
+                    instructions.RemoveAt(end - 1);
+                    instructions.RemoveRange(pos + 1, 2);
+                    instructions[pos] = instruction.WithParameter(LabelIndex(instruction), new Node(label, NodeType.Identifier));
+                }
+                else
+                {
+                    string label = "then" + k;
+                    string skipped = Target(instructions, counted, labels, "false", k + 2);
+                    pos = IndexOf(instructions, instruction);
+                    instructions[pos] = instruction.WithParameter(LabelIndex(instruction), new Node(label, NodeType.Identifier));
+                    instructions.Insert(pos + 1, CreateGoto(new Node(skipped, NodeType.Identifier), false));
+                    instructions.Insert(pos + 2, CreateLabel(label));
+                }
+            }
+        }
+
+        //statement which can be enclosed in a block on its own
+        private static bool IsSimple(Instruction instruction)
+        {
+            return instruction.CommandType != NodeType.GotoLabel && !IsOldIf(instruction) &&
+                !IsCommand(instruction, "{") && !IsCommand(instruction, "}") && !IsCommand(instruction, "if") &&
+                !IsCommand(instruction, "while") && !IsCommand(instruction, "else");
+        }
+
+        private static int IndexOf(List<Instruction> instructions, Instruction instruction)
+        {
+            return instructions.FindIndex(x => ReferenceEquals(x, instruction));
+        }
+
+        private static Instruction CreateEnd(bool count)
+        {
+            return new Instruction(new Node("END", NodeType.Reserved), count);
         }
 
         private static Instruction CreateLabel(string name)
@@ -270,52 +346,7 @@ namespace WDL2CS
             return new Instruction(new Node("goto", NodeType.Reserved), label, count);
         }
 
-        private static int FindIndex(string actionName, List<Instruction> instructions, int startIndex, int count, bool blockSafe)
-        {
-            int progress = 0;
-            int i = startIndex;
-
-            while (progress != count)
-            {
-                i += Math.Sign(count);
-
-                //something is very wrong here -abort
-                if (i >= instructions.Count || i < 0)
-                    return -1;
-
-                if (instructions[i].Count)
-                    progress += Math.Sign(count);
-            }
-
-            if (count > 0)
-            {
-                //correct index by one for positive skips only
-                if (!instructions[i].Command.StartsWith("If", StringComparison.OrdinalIgnoreCase))
-                {
-                    i++;
-                }
-                else if (blockSafe && !IsOldIf(instructions[i]))
-                {
-                    //code tries to jump into if block - C# does not allow this; at least make file compilable by moving marker up
-                    Console.WriteLine("(W) ACTION patch invalid jump marker after " + actionName + ": " + instructions[i].Command + " " + instructions[i].Parameters[0]);
-                }
-                else
-                {
-                    i++;
-                    if (i < instructions.Count && IsCommand(instructions[i], "{"))
-                        i++;
-                }
-
-                //make sure marker is not placed before closing bracket, but moved after
-                while ((i < instructions.Count) && instructions[i].Command.StartsWith("}"))
-                    i++;
-            }
-
-            return i;
-        }
-
         //identify nested "IF_" instructions and test for opening brackets
-        //brackets are guaranteed to have been added already due to traversing instruction list backwards
         //returns the position following the group starting at pos
         private static int CountInstructionGroup(List<Instruction> instructions, int pos)
         {
@@ -336,69 +367,108 @@ namespace WDL2CS
             return pos + 1;
         }
 
-        //jumping into a block is not possible: IF_* blocks containing a jump label are replaced by gotos
-        //IF_x a, b; label: X; becomes if (a x b) { goto label; } goto endif; label: X; endif:
-        private static void FlattenJumpTargets(List<Instruction> instructions)
+        //C# does not allow jumping into a block: blocks containing the target of an outside jump
+        //are replaced by gotos
+        //if (c) { a } else { b } becomes if (c) { goto body; } b; goto endif; body: a; endif:
+        //while (c) { a } becomes loop: if (c) { goto body; } goto end; body: a; goto loop; end:
+        private static void FlattenJumpTargets(string actionName, List<Instruction> instructions)
         {
             //inner blocks have higher indices and are processed first
             for (int i = instructions.Count - 2; i >= 0; i--)
             {
                 Instruction instruction = instructions[i];
-                if (!IsOldIf(instruction) || instruction.Parameters.Count != LabelIndex(instruction) || !IsCommand(instructions[i + 1], "{"))
+                bool loop = IsCommand(instruction, "while");
+                if (!(loop || IsCommand(instruction, "if")) || !IsCommand(instructions[i + 1], "{"))
                     continue;
 
-                int end = FindBlockEnd(instructions, i + 1) - 1; //closing bracket
-                List<Instruction> body = instructions.GetRange(i + 2, end - i - 2);
-                if (Condition(instruction) == null || !body.Exists(x => x.CommandType == NodeType.GotoLabel))
+                int end = FindBlockEnd(instructions, i + 1); //position following the block
+                bool hasElse = !loop && end + 1 < instructions.Count && IsCommand(instructions[end], "else") && IsCommand(instructions[end + 1], "{");
+                int next = hasElse ? FindBlockEnd(instructions, end + 1) : end;
+
+                if (!IsEntered(instructions, i + 1, end) && !(hasElse && IsEntered(instructions, end + 1, next)))
                     continue;
 
-                //the condition jumps to the start of the block, use the label located there if present
-                bool labelled = body[0].CommandType == NodeType.GotoLabel;
-                string bodyLabel = labelled ? body[0].Command : "body_" + i;
-                if (!labelled)
-                    body.Insert(0, CreateLabel(bodyLabel));
+                List<Instruction> body = instructions.GetRange(i + 2, end - i - 3);
+                string bodyLabel = "body_" + i;
+                string endLabel = (loop ? "endwhile_" : "endif_") + i;
 
-                //an ELSE block keeps its braces and is placed where the failed condition continues
-                List<Instruction> elseBlock = new List<Instruction>();
-                int next = end + 1;
-                if (end + 2 < instructions.Count && IsCommand(instructions[end + 1], "else") && IsCommand(instructions[end + 2], "{"))
-                {
-                    next = FindBlockEnd(instructions, end + 2);
-                    elseBlock = instructions.GetRange(end + 2, next - end - 2);
-                }
-
-                string endLabel = "endif_" + i;
-                List<Instruction> flat = new List<Instruction>
-                {
-                    CreateIf(instruction),
-                    new Instruction(new Node("{"), false),
-                    CreateGoto(new Node(bodyLabel, NodeType.Identifier), false),
-                    new Instruction(new Node("}"), false)
-                };
-                flat.AddRange(elseBlock);
+                List<Instruction> flat = new List<Instruction>();
+                if (loop)
+                    flat.Add(CreateLabel("loop_" + i));
+                flat.Add(new Instruction(new Node("if"), instruction.Parameters, true));
+                flat.Add(new Instruction(new Node("{"), false));
+                flat.Add(CreateGoto(new Node(bodyLabel, NodeType.Identifier), false));
+                flat.Add(new Instruction(new Node("}"), false));
+                if (hasElse)
+                    flat.AddRange(instructions.GetRange(end + 2, next - end - 3));
                 flat.Add(CreateGoto(new Node(endLabel, NodeType.Identifier), false));
-                flat.AddRange(body);
+                flat.Add(CreateLabel(bodyLabel));
+                if (loop)
+                {
+                    ReplaceBreaks(body, endLabel);
+                    flat.AddRange(body);
+                    flat.Add(CreateGoto(new Node("loop_" + i, NodeType.Identifier), false));
+                }
+                else
+                {
+                    flat.AddRange(body);
+                }
                 flat.Add(CreateLabel(endLabel));
 
                 instructions.RemoveRange(i, next - i);
                 instructions.InsertRange(i, flat);
             }
+
+            //ELSE blocks without preceding IF block cannot be replaced
+            for (int i = 1; i < instructions.Count - 1; i++)
+            {
+                if (IsCommand(instructions[i], "else") && !IsCommand(instructions[i - 1], "}") &&
+                    IsCommand(instructions[i + 1], "{") && IsEntered(instructions, i + 1, FindBlockEnd(instructions, i + 1)))
+                    Console.WriteLine("(W) ACTION unsupported jump into isolated ELSE in " + actionName);
+            }
         }
 
-        //jump targets stay outside of inserted blocks, IF_* and ELSE keep their old form in this case
-        private static void RemoveLabelledBlocks(List<Instruction> instructions, HashSet<Instruction> insertedBlocks)
+        //true if a label between start and end is the target of a jump from outside of this range
+        private static bool IsEntered(List<Instruction> instructions, int start, int end)
         {
-            for (int i = instructions.Count - 2; i >= 0; i--)
+            HashSet<string> labels = new HashSet<string>();
+            for (int i = start; i < end; i++)
             {
-                if (!insertedBlocks.Contains(instructions[i + 1]))
+                if (instructions[i].CommandType == NodeType.GotoLabel)
+                    labels.Add(instructions[i].Command);
+            }
+
+            for (int i = 0; i < instructions.Count; i++)
+            {
+                if (i >= start && i < end)
                     continue;
 
-                int end = FindBlockEnd(instructions, i + 1) - 1; //closing bracket
-                if (instructions.FindIndex(i + 2, end - i - 2, x => x.CommandType == NodeType.GotoLabel) < 0)
-                    continue;
+                string label = JumpLabel(instructions[i]);
+                if (label != null && labels.Contains(label))
+                    return true;
+            }
+            return false;
+        }
 
-                instructions.RemoveAt(end);
-                instructions.RemoveAt(i + 1);
+        //label targeted by an instruction, null if it does not jump
+        private static string JumpLabel(Instruction instruction)
+        {
+            if (IsCommand(instruction, "goto") && instruction.Parameters.Count > 0)
+                return instruction.Parameters[0].Data;
+            if (IsOldIf(instruction) && ConditionOperator(instruction) != null && HasJumpLabel(instruction))
+                return instruction.Parameters[LabelIndex(instruction)].Data;
+            return null;
+        }
+
+        //BREAK of a replaced loop becomes goto; BREAK of inner loops is kept
+        private static void ReplaceBreaks(List<Instruction> body, string label)
+        {
+            for (int i = 0; i < body.Count; i++)
+            {
+                if (IsCommand(body[i], "while") && i < body.Count - 1 && IsCommand(body[i + 1], "{"))
+                    i = FindBlockEnd(body, i + 1) - 1;
+                else if (IsCommand(body[i], "break"))
+                    body[i] = CreateGoto(new Node(label, NodeType.Identifier), body[i].Count);
             }
         }
 

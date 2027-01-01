@@ -112,14 +112,14 @@ namespace WDL2CS
                 s_parameters.Clear();
                 return inst;
             }
-            else if (s_parameters.Count == 0) //take care of wrongly defined goto marker (ends with ; instead of :)
+            else if (s_parameters.Count == 0) //jump label terminated by ; instead of :, e.g. "label_1;"
             {
                 Console.WriteLine("(W) ACTIONS crrect malformed goto marker: " + command.Data);
                 command.NodeType = NodeType.GotoLabel;
                 Instruction inst = new Instruction(command, false);
                 return inst;
             }
-            else
+            else //unknown command with parameters, e.g. a misspelled "SETT a, 1;"
             {
                 //Clean up
                 s_parameters.Clear();
