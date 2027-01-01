@@ -17,7 +17,7 @@ namespace WDL2CS
         static string scriptname = "";
         static string selectedFormat = "cs";
 
-        static List<string> availableFormats = new List<string>() { "cs" };
+        static List<string> availableFormats = new List<string>() { "cs", "wdl" };
         static List<Transformer> transformers = new List<Transformer>();
 
         static int Main(string[] args)
@@ -123,6 +123,11 @@ namespace WDL2CS
         {
             switch (selectedFormat)
             {
+                case "wdl":
+                    transformers.Add(new WDLTransformer());
+                    Console.WriteLine("Selected format: WDL");
+                    break;
+
                 case "cs":
                 default:
                     transformers.Add(new CSTransformer(scriptname, excludeProperties));
@@ -154,6 +159,8 @@ namespace WDL2CS
                 }
                 if (output != null)
                 {
+                    if (selectedFormat == "wdl")
+                        output.NewLine = "\r\n";
                     output.WriteLine(transformers[0].Result);
                     output.Close();
                 }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace WDL2CS.Transformers.CS
@@ -127,7 +128,7 @@ namespace WDL2CS.Transformers.CS
                             break;
 
                         case "if":
-                            o = $"if {parameters[0]}";
+                            o = $"if {CompareTargets(parameters[0])}";
                             break;
 
                         case "if_above":
@@ -431,7 +432,7 @@ namespace WDL2CS.Transformers.CS
                             if (IsEndless(parameters[0])) //while(1) patch -> C# needs while(true)
                                 o = "while (true)";
                             else
-                                o = $"while {parameters[0]}";
+                                o = $"while {CompareTargets(parameters[0])}";
                             break;
 
                         default:
@@ -473,16 +474,40 @@ namespace WDL2CS.Transformers.CS
                 return string.Empty;
         }
 
-        //matches "(", "(", positive number, ")", ")"
+        /// <summary>Returns the condition with comparisons of actor targets written as Equals.</summary>
+        public static Node CompareTargets(Node condition)
+        {
+            if (condition.NodeType != NodeType.Container)
+                return condition;
+
+            List<Node> children = condition.Children;
+            if (children.Count == 3)
+            {
+                string op = children[1].Data?.Trim();
+                if (op == "==" || op == "!=")
+                {
+                    bool leftTarget = Util.HasProperty(children[0], "target");
+                    if (leftTarget || Util.HasProperty(children[2], "target"))
+                    {
+                        Node target = leftTarget ? children[0] : children[2];
+                        Node value = Util.UpdateActorTarget(leftTarget ? children[2] : children[0]);
+                        Node equals = new Node(new[] { target, new Node(".Equals(", NodeType.Operator), value, new Node(")") });
+
+                        return op == "==" ? equals : new Node(new Node("!"), equals);
+                    }
+                }
+            }
+
+            return new Node(children.Select(CompareTargets));
+        }
+
+        //matches a positive number enclosed in parentheses
         private static bool IsEndless(Node condition)
         {
-            if (condition.NodeType != NodeType.Container || condition.Children.Count != 3 ||
-                condition.Children[1].NodeType != NodeType.Container)
-                return false;
+            while (condition.NodeType == NodeType.Container && condition.Children.Count == 3)
+                condition = condition.Children[1];
 
-            List<Node> expression = condition.Children[1].Children;
-            return expression.Count == 3 && expression[1].NodeType == NodeType.Number &&
-                int.TryParse(expression[1].Data, out int n) && n > 0;
+            return condition.NodeType == NodeType.Number && int.TryParse(condition.Data, out int n) && n > 0;
         }
     }
 }

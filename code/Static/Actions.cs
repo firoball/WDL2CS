@@ -25,9 +25,18 @@ namespace WDL2CS
             return s;
         }
 
+        //adds parentheses to a condition unless it is already enclosed by a pair
+        private static Node Enclose(Node expr)
+        {
+            bool enclosed = expr.NodeType == NodeType.Container && expr.Children.Count == 3 &&
+                expr.Children[0].Data == "(" && expr.Children[2].Data == ")";
+
+            return enclosed ? expr : new Node(new Node("("), expr, new Node(")"));
+        }
+
         public static Node CreateIfCondition(Node expr, Node stream)
         {
-            Node parameters = new Node(new Node("("), expr, new Node(")"));
+            Node parameters = Enclose(expr);
 
             Node i1 = new Instruction(new Node("if"), parameters);
             Node i2 = new Instruction(new Node("{"), false);
@@ -49,7 +58,7 @@ namespace WDL2CS
 
         public static Node CreateWhileCondition(Node expr, Node stream)
         {
-            Node parameters = new Node(new Node("("), expr,  new Node(")"));
+            Node parameters = Enclose(expr);
 
             Node i1 = new Instruction(new Node("while"), parameters);
             Node i2 = new Instruction(new Node("{"), false);
@@ -68,7 +77,9 @@ namespace WDL2CS
             {
                 Console.WriteLine("(W) ACTIONS patched invalid rule");
                 Node assignee = expr.Children[0];
-                Node patchOp = new Node(expr.Children[1].Data.TrimEnd() + "= ", NodeType.Operator);
+                //"==" is meant as assignment, any other operator as compound assignment
+                string op = expr.Children[1].Data.Trim();
+                Node patchOp = new Node(op == "==" ? " = " : " " + op + "= ", NodeType.Operator);
                 expr.Children.RemoveAt(1); //remove operator from expression list
                 expr.Children.RemoveAt(0); //remove assignee from expression list
                 return CreateExpression(assignee, patchOp, expr);

@@ -6,6 +6,10 @@ namespace WDL2CS
     static class Globals
     {
         static List<Node> s_eventPars = new List<Node>();
+        static List<Global> s_directives = new List<Global>();
+
+        /// <summary>BIND and PATH statements in order of appearance.</summary>
+        public static IReadOnlyList<Global> Directives { get => s_directives; }
 
         public static Node AddGlobal(Node name)
         {
@@ -20,17 +24,13 @@ namespace WDL2CS
         public static Node AddGlobal(Node name, Node parameter)
         {
             Node g;
-            //ignore Bind and Path statements
+            //Bind and Path statements are no sections
             switch (name.Data.ToLower())
             {
                 case "bind":
-                    g = new Node();
-                    Console.WriteLine("(I) GLOBALS ignore BIND definition: " + parameter.Data);
-                    break;
-
                 case "path":
                     g = new Node();
-                    Console.WriteLine("(I) GLOBALS ignore PATH definition: " + parameter.Data);
+                    s_directives.Add(new Global(name, parameter));
                     break;
 
                 default:
@@ -53,6 +53,7 @@ namespace WDL2CS
         public static void Clear()
         {
             s_eventPars.Clear();
+            s_directives.Clear();
         }
         
     }

@@ -142,10 +142,32 @@ namespace WDL2CS
                 if (lasttoken.token != t_ignore) TokenList.Add(lasttoken);
                 pos += lasttoken.val.Length;
             }
-            Console.WriteLine(Input);
-            Console.WriteLine();
-            Console.WriteLine("No matching token found near: " + Input.Substring(pos));
+            ReportUnknownToken(Input, pos);
             return false;
+        }
+
+        //prints the position and an excerpt of the failing line
+        private static void ReportUnknownToken(string input, int pos)
+        {
+            int lineStart = input.LastIndexOf('\n', pos) + 1;
+            int lineEnd = input.IndexOf('\n', pos);
+            if (lineEnd < 0)
+                lineEnd = input.Length;
+
+            int line = 1;
+            for (int i = 0; i < lineStart; i++)
+            {
+                if (input[i] == '\n')
+                    line++;
+            }
+
+            //long lines are cut around the failing position
+            int start = Math.Max(lineStart, pos - 40);
+            int end = Math.Min(lineEnd, pos + 40);
+
+            Console.WriteLine($"(E) SCANNER no matching token at line {line}, column {pos - lineStart + 1} of the preprocessed script:");
+            Console.WriteLine("    " + input.Substring(start, end - start).Replace('\t', ' ').TrimEnd());
+            Console.WriteLine("    " + new string(' ', pos - start) + "^");
         }
 
         //longest match wins, the first token in tList wins a tie
