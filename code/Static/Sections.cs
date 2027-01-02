@@ -10,7 +10,8 @@ namespace WDL2CS
         //positions in s_sections for each section name, in ascending order
         private static Dictionary<string, List<int>> s_index = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
-        public static List<ISection> List { get => s_sections; }
+        //slots of moved sections are null
+        public static IEnumerable<ISection> List { get => s_sections.Where(x => x != null); }
 
         public static Node AddSection(Node section)
         {
@@ -39,11 +40,24 @@ namespace WDL2CS
                 s_index.Add(section.Name, positions);
             }
 
-            if (ContainsType(positions, section.Type))
+            int existing = positions.FindIndex(x => s_sections[x].Type == section.Type);
+            if (existing >= 0)
             {
-                //replace the first section of identical name with the new section
-                s_sections[positions[0]] = section;
                 Console.WriteLine("(W) SECTIONS ignore double definition: " + section.Name + " (" + section.Type + ")");
+                //the later definition replaces the earlier one
+                if (section.Type == "ACTION")
+                {
+                    //moved to its own position, as it may rely on definitions preceding it
+                    s_sections[positions[existing]] = null;
+                    positions.RemoveAt(existing);
+                    positions.Add(s_sections.Count);
+                    s_sections.Add(section);
+                }
+                else
+                {
+                    //stays in place, as references may precede the later definition
+                    s_sections[positions[existing]] = section;
+                }
                 return;
             }
 
@@ -56,16 +70,6 @@ namespace WDL2CS
 
             positions.Add(s_sections.Count);
             s_sections.Add(section);
-        }
-
-        private static bool ContainsType(List<int> positions, string type)
-        {
-            foreach (int position in positions)
-            {
-                if (s_sections[position].Type == type)
-                    return true;
-            }
-            return false;
         }
     }
 }
